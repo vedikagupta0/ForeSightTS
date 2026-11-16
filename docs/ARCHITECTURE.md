@@ -22,6 +22,7 @@ flowchart LR
             MET[metrics]
             BT[backtest]
             FC[forecast]
+            PIPE[pipeline]
             LLM[llm]
             CHAT[chat]
             REP[report]
@@ -31,6 +32,8 @@ flowchart LR
 
         ST --> CORE
         FA --> CORE
+        PIPE -.runs.-> BT
+        PIPE -.runs.-> FC
         DUCK[(DuckDB<br/>in-memory, per request)]
         CACHE[(/tmp Parquet cache<br/>keyed by SHA-256)]
         ING --> DUCK
@@ -70,7 +73,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A[Upload 1..N files] --> B[storage.upload<br/>Parquet + SHA-256]
+    A[Upload 1..N files] --> B[storage.upload_file<br/>zstd Parquet + SHA-256]
     B --> C[ingest.load_files<br/>DuckDB tables]
     C --> D{More than one table?}
     D -- yes --> E[ingest.suggest_join_keys]
@@ -97,6 +100,8 @@ flowchart TD
     S --> V[forecast.confidence_label]
     S --> W[store.save_run]
     W --> X[report.html_report / forecast_csv]
+    classDef job fill:#eef,stroke:#88a
+    class Q,R,S,V,W,N job
 ```
 
 ---
@@ -106,24 +111,30 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     actor E as Editor
-    participant UI as Streamlit
+    participant UI as Streamlit / API
+    participant PL as pipeline
     participant WS as workspace
-    participant ST as store
     participant SG as storage
     participant BT as backtest
+    participant FC as forecast
+    participant ST as store
     participant PG as Postgres
 
-    E->>UI: Click "Run models"
-    UI->>WS: require_role(user, ws, "editor")
+    E->>UI: Click "Run backtest"
+    UI->>PL: run_forecast_job(ws, user, dataset, horizon, windows, models)
+    PL->>WS: require_role(user, ws, "editor")
     WS->>PG: SELECT role FROM members
     PG-->>WS: editor
-    UI->>SG: fetch(dataset path)
-    SG-->>UI: local Parquet (cache hit or download)
-    UI->>BT: run(df, schema, config)
-    BT-->>UI: BacktestResult (leaderboard + costs)
-    UI->>ST: save_run(result, user)
+    PL->>ST: get_dataset (must be prepared)
+    PL->>SG: read(path) (cache hit or download)
+    SG-->>PL: long DataFrame
+    PL->>BT: run(df, freq, season, h, windows, models)
+    BT-->>PL: BacktestResult (leaderboard + costs)
+    PL->>FC: confidence_label, fit_predict(best model)
+    PL->>ST: save_run(leaderboard, forecast)
     ST->>PG: INSERT runs, metrics, forecasts
-    UI-->>E: Leaderboard + forecast chart
+    PL-->>UI: run id, best model, confidence
+    UI-->>E: Leaderboard + forecast
 ```
 
 ---
@@ -217,23 +228,35 @@ classDiagram
     class BacktestResult {
         +DataFrame cv
         +DataFrame leaderboard
-        +str best_model
-    }
-    class ForecastResult {
-        +DataFrame frame
-        +str model
-        +str confidence
-        +list reasons
+        +int h
+        +int n_windows
+        +list cutoffs
+        +int season_length
+        +dict failures
+        +list dropped_series
     }
     BacktestResult --> BaseForecaster : evaluates
-    ForecastResult --> BaseForecaster : produced by
 
     %% ---------- llm ----------
-    class LLMClient {
-        +str provider
+    class Provider {
+        +str name
+        +client
         +str model
-        +chat(messages, tools) dict
     }
+    class LLMClient {
+        +list providers
+        +chat(messages, tools, json_mode, cache) message
+    }
+    class AnalysisContext {
+        +DataFrame data
+        +DataFrame leaderboard
+        +DataFrame forecast
+        +dict diagnostics
+        +str best_model
+        +str confidence
+    }
+    LLMClient o-- Provider : Groq, then Gemini
+    LLMClient ..> AnalysisContext : answers from (4 read-only tools)
     class Verdicts {
         +str seasonality
         +str stationarity
@@ -279,9 +302,11 @@ classDiagram
         +uuid workspace_id
         +uuid parent_id
         +int version
-        +str hash
+        +str kind  raw or prepared
+        +str content_hash
+        +str storage_path
         +str params_hash
-        +json schema
+        +json schema_json
         +json fill_summary
         +str join_sql
     }
@@ -290,9 +315,12 @@ classDiagram
         +uuid dataset_id
         +uuid run_by
         +int horizon
+        +int n_windows
+        +json config
         +str best_model
+        +float best_mase
     }
-    class Metric {
+    class MetricRow {
         +uuid run_id
         +str model
         +float mase
@@ -303,9 +331,9 @@ classDiagram
         +float fit_seconds
         +float peak_ram_mb
     }
-    class Forecast {
+    class ForecastRow {
         +uuid run_id
-        +str series
+        +str unique_id
         +date ds
         +float yhat
         +float lo80
@@ -338,8 +366,8 @@ classDiagram
     Dataset "1" --> "*" Dataset : versions
     Dataset "1" --> "0..1" EditLease
     Dataset "1" --> "*" Run
-    Run "1" --> "*" Metric
-    Run "1" --> "*" Forecast
+    Run "1" --> "*" MetricRow
+    Run "1" --> "*" ForecastRow
     Workspace "1" --> "*" ChatThread
     ChatThread "1" --> "*" ChatMessage
 ```
@@ -355,4 +383,4 @@ classDiagram
 | Upload / clean / delete datasets, run models | | ✓ | ✓ |
 | Manage members & roles, export workspace | | | ✓ |
 
-Enforced twice: `workspace.require_role()` in Python, and Postgres row-level security.
+Enforced in Python by `workspace.require_role()`, called first by every action. The server's database login bypasses Postgres row-level security, so RLS is the second layer that protects Supabase's public REST API (members can read their workspace; nobody can write through it).
