@@ -1,0 +1,6 @@
+tests/
+foresightts-design-spec.md
+docs/
+foresightts/
+.env
+venv/
