@@ -16,7 +16,9 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import logging
 import shutil
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +27,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # so `core` imports work when run from anywhere
 from core import (auth, backtest, chat, diagnostics, forecast, ingest, llm, models, pipeline, report, storage, store,
                   workspace)
 
@@ -42,7 +45,7 @@ class Ctx:
     user: auth.AuthUser
     ws: store.Workspace
     role: str
-    mode: str                    
+    mode: str                      # "Business" or "Technical"
 
     def can(self, minimum: str) -> bool:
         return workspace.ROLES[self.role] >= workspace.ROLES[minimum]
@@ -53,6 +56,16 @@ class Ctx:
 
 
 # ======================================================================================= cached helpers
+@st.cache_resource
+def startup() -> None:
+    """Once per server start: make sure the private Storage bucket exists. A failure is only logged: the bucket
+    may already exist, and real storage problems show up as clear errors on upload."""
+    try:
+        storage.ensure_bucket()
+    except Exception as exc:                                       # noqa: BLE001
+        logging.warning("Could not check the Storage bucket: %s", exc)
+
+
 @st.cache_data(show_spinner=False, max_entries=8)
 def load_df(path: str) -> pd.DataFrame:
     """A stored dataset. The path contains the content hash, so a cached copy can never be stale."""
@@ -155,7 +168,7 @@ def login_gate() -> auth.AuthUser:
     if S.get("login_error"):
         st.error(S.pop("login_error"))
     try:
-        if "google_url" not in S:                      
+        if "google_url" not in S:                     
             S["google_url"] = auth.google_login_url()
         st.link_button("Continue with Google", S["google_url"], type="primary")
         with st.form("magic"):
@@ -221,8 +234,8 @@ def page_datasets(ctx: Ctx):
                     st.error(f"{f.name}: {exc}")
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
-            S["upl_n"] = S.get("upl_n", 0) + 1          
-            
+            S["upl_n"] = S.get("upl_n", 0) + 1           
+    else:
         st.info("You can view datasets. Uploading needs the editor role.")
 
     items = store.list_datasets(ctx.ws.id)
@@ -681,6 +694,7 @@ PAGES = {"Datasets": page_datasets, "Prepare": page_prepare, "Diagnostics": page
 
 def main():
     user = login_gate()
+    startup()
     ws, role = workspace_gate(user)
     with st.sidebar:
         st.title("📈 ForeSightTS")
