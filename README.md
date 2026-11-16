@@ -43,8 +43,7 @@ Browser ──► nginx :7860 ─┬─► Streamlit :8501   (UI, app/streamlit_
                                   └──► Groq gpt-oss-120b  →  Gemini 2.5 Flash (fallback)
 ```
 
-More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (diagrams), [`docs/FILE_STRUCTURE.md`](docs/FILE_STRUCTURE.md),
-and the full design with every function: [`foresightts-design-spec.md`](foresightts-design-spec.md).
+More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (diagrams), [`docs/FILE_STRUCTURE.md`](docs/FILE_STRUCTURE.md).
 
 ## Run it locally
 
@@ -112,16 +111,6 @@ run, forecast and chat. Do it now and then.
 | Server | 2 CPU cores | At most 2 forecast jobs at once (the API answers 429 when busy) |
 | Sign-in e-mail | Team-only without custom SMTP | Use Google, or add SMTP |
 
-## Tests
-
-```bash
-python -m pytest                      # pure tests; database tests are skipped
-createdb fsts_test                    # then, to run everything (this database is wiped!):
-TEST_DATABASE_URL=postgresql://postgres:pw@127.0.0.1/fsts_test python -m pytest
-```
-195 tests cover the data pipeline, models, backtesting, the AI tool sandbox, roles and permissions, the API and every
-page of the web app (driven headlessly). GitHub Actions runs them on each push ([`ci.yml`](.github/workflows/ci.yml)).
-
 ## Design decisions worth knowing
 
 - **One timeline for every model.** Rolling-origin cross-validation with identical cutoffs; a model never sees data after its cutoff.
@@ -135,7 +124,3 @@ page of the web app (driven headlessly). GitHub Actions runs them on each push (
 - **Login secret stays on the server** (PKCE with a server-held verifier), because Streamlit reloads the page after the
   Google redirect and would lose a browser-held secret.
 
-## Not in this version
-
-Deep-learning models, inventory/stock decisions, hierarchical reconciliation, an optimisation agent, and drift monitoring
-with uploaded actuals are planned for v2.
