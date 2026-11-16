@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+tests
+docs
+data/sample/make_sample.py
+*.zip
