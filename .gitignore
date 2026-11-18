@@ -4,3 +4,4 @@ docs/
 foresightts/
 .env
 venv/
+__pycache__/
