@@ -1,18 +1,6 @@
----
-title: ForeSightTS
-emoji: 📈
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # ForeSightTS — forecasting & decision workbench for business time series
 
-Upload your sales (or any time-series) files, let the app join and clean them, see **how every model performs on
-your own data**, and forecast with honest uncertainty. Teams work in shared workspaces with roles, and an AI
-assistant explains the numbers in plain language.
+Upload your sales (or any time-series) files, let the app join and clean them, see **how every model performs on your own data**, and forecast with honest uncertainty. Teams work in shared workspaces with roles, and an AI assistant explains the numbers in plain language.
 
 > **The AI only explains numbers the code already computed. Decisions and their outcomes are yours.**
 > Every AI output carries that disclaimer.
@@ -52,10 +40,10 @@ You need Python 3.12 and a Supabase project (free). Set that up first (next sect
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # fill it in; set APP_URL=http://localhost:8501
-set -a; source .env; set +a   # load the variables into your shell
-streamlit run app/streamlit_app.py            # the web app
-uvicorn app.api:app --port 8000               # optional: the REST API
+cp .env.example .env        
+set -a; source .env; set +a 
+streamlit run app/streamlit_app.py          
+uvicorn app.api:app --port 8000           
 ```
 
 ## Set up the free services (about 30 minutes, once)
@@ -63,8 +51,7 @@ uvicorn app.api:app --port 8000               # optional: the REST API
 ### 1. Supabase (database, files, login)
 1. [supabase.com](https://supabase.com) → **New project** (free plan). Save the database password.
 2. **SQL Editor** → paste all of [`supabase/schema.sql`](supabase/schema.sql) → **Run**. (Safe to re-run.)
-3. **Project Settings → API**: copy the *Project URL* (`SUPABASE_URL`), the *anon / publishable* key (`SUPABASE_ANON_KEY`)
-   and the *service_role* key (`SUPABASE_SERVICE_KEY`; secret, server only).
+3. **Project Settings → API**: copy the *Project URL* (`SUPABASE_URL`), the *anon / publishable* key (`SUPABASE_ANON_KEY`) and the *service_role* key (`SUPABASE_SERVICE_KEY`; secret, server only).
 4. **Connect → Session pooler**: copy the connection string, put your password in it (`DATABASE_URL`). Use the *pooler*
    string: the direct one needs IPv6, which many hosts lack.
 5. The private Storage bucket `datasets` is created automatically on first start.
@@ -75,27 +62,17 @@ uvicorn app.api:app --port 8000               # optional: the REST API
 3. Supabase → **Authentication → Providers → Google**: paste the client ID and secret, enable.
 4. Supabase → **Authentication → URL Configuration**: set *Site URL* to your app URL and add `<APP_URL>/**` under *Redirect URLs*.
 
-Email sign-in links work too, but Supabase's built-in mail sender only reaches your own project team. For everyone else,
-add a free SMTP provider (Brevo, Resend) under *Authentication → SMTP*. Google sign-in needs no email at all.
+Email sign-in links work too, but Supabase's built-in mail sender only reaches your own project team. For everyone else, add a free SMTP provider (Brevo, Resend) under *Authentication → SMTP*. Google sign-in needs no email at all.
 
 ### 3. AI keys (free)
-[console.groq.com](https://console.groq.com) → `GROQ_API_KEY`. [aistudio.google.com](https://aistudio.google.com) → `GEMINI_API_KEY`
-(used when Groq is rate-limited). One of them is enough; the app works without either, just without the AI explanations.
+[console.groq.com](https://console.groq.com) → `GROQ_API_KEY`. [aistudio.google.com](https://aistudio.google.com) → `GEMINI_API_KEY` (used when Groq is rate-limited). One of them is enough; the app works without either, just without the AI explanations.
 
 ## Deploy on Hugging Face Spaces (free)
 
 1. [huggingface.co/new-space](https://huggingface.co/new-space) → **SDK: Docker** → create.
 2. Push this repository to the Space (it reads the header at the top of this README).
-3. Space **Settings → Variables and secrets**: add every line of [`.env.example`](.env.example) as a *secret*.
-   Set `APP_URL` to the direct address `https://<user>-<space>.hf.space` (no trailing slash), and add that same
-   address + `/**` to Supabase's Redirect URLs.
-4. **Open the app at the direct `.hf.space` address, not inside the huggingface.co page.** Google refuses to sign in
-   inside the page's frame.
-
-### Keep it alive
-Free Supabase projects **pause after 7 days without activity**, and free Spaces sleep after a couple of idle days.
-[`.github/workflows/keepalive.yml`](.github/workflows/keepalive.yml) calls `/api/health` once a day (it runs a
-database query and wakes the Space). On GitHub: *Settings → Secrets and variables → Actions → New secret* `APP_URL`.
+3. Space **Settings → Variables and secrets**: add every line of [`.env.example`](.env.example) as a *secret*. Set `APP_URL` to the direct address `https://<user>-<space>.hf.space` (no trailing slash), and add that same address + `/**` to Supabase's Redirect URLs.
+4. **Open the app at the direct `.hf.space` address, not inside the huggingface.co page.** Google refuses to sign in inside the page's frame.
 
 ### Back up
 The free database has no automatic backups. Owners: **Members → Prepare export → Download** gives a zip of every dataset,
@@ -117,10 +94,7 @@ run, forecast and chat. Do it now and then.
 - **MASE as the headline metric**, not MAPE: it works with zeros and compares across series. 1.0 = as good as repeating last season.
 - **Simple baselines always run**, so you can see whether a complex model actually earns its cost.
 - **ML models use SQL window features** computed in DuckDB with `1 PRECEDING` windows (no leakage), forecast recursively.
-- **The AI cannot change anything.** Its SQL tool runs on a locked, in-memory copy: DuckDB's parser must report exactly one
-  `SELECT`; no file or network access; 50-row cap; 4 tool calls maximum.
-- **Permissions are checked in Python** (`workspace.require_role`) because the server's database login bypasses Supabase's
-  row-level security; RLS still protects the public REST API.
-- **Login secret stays on the server** (PKCE with a server-held verifier), because Streamlit reloads the page after the
-  Google redirect and would lose a browser-held secret.
+- **The AI cannot change anything.** Its SQL tool runs on a locked, in-memory copy: DuckDB's parser must report exactly one `SELECT`; no file or network access; 50-row cap; 4 tool calls maximum.
+- **Permissions are checked in Python** (`workspace.require_role`) because the server's database login bypasses Supabase's row-level security; RLS still protects the public REST API.
+- **Login secret stays on the server** (PKCE with a server-held verifier), because Streamlit reloads the page after the Google redirect and would lose a browser-held secret.
 
