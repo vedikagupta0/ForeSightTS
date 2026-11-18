@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import html
 import json
 import logging
 import shutil
@@ -43,6 +44,217 @@ EXPECTED_ERRORS = (PermissionError, LookupError, ValueError, storage.StorageErro
                    ingest.NeedsUserInput)
 FREQ_CHOICES = ["D", "h", "W-SUN", "W-MON", "MS", "ME", "QS"]
 MASE_HELP = "MASE: lower is better. 1.0 means 'as good as repeating last season'; 0.7 means 30% fewer errors."
+
+# ======================================================================================= look and feel
+# Colour psychology, applied consistently:
+#   teal   #0E9384  primary: trust, calm and growth (finance / health dashboards use it for "reliable numbers")
+#   navy   #14213D  text: authority and easy reading
+#   yellow #FFC24B  highlight: optimism, draws the eye to the ONE thing that matters (best model, main action)
+#   green / amber / coral  meaning only: good / watch / risk. Never used for decoration.
+#   pastel tiles (mint, sky, lavender, peach, rose): low-stress backgrounds that group facts without shouting
+TEAL, TEAL_DARK, NAVY, YELLOW = "#0E9384", "#0B6F65", "#14213D", "#FFC24B"
+PALETTE = ["#0E9384", "#3B82F6", "#8B5CF6", "#F59E0B", "#F43F5E", "#10B981", "#06B6D4", "#EC4899"]
+TONES = {  # tile background, icon background, accent text
+    "mint": ("#E6F7F4", "#BFEDE4", "#0B6F65"), "sky": ("#E8F1FE", "#C7DCFD", "#1D4ED8"),
+    "lavender": ("#F1ECFE", "#DCD0FC", "#6D28D9"), "peach": ("#FFF3E2", "#FFDDB0", "#B45309"),
+    "rose": ("#FDEDF0", "#FBCFD8", "#BE123C"), "sun": ("#FFF8E1", "#FFE7A3", "#92400E"),
+}
+PILL = {"good": ("#DCFCE7", "#166534"), "watch": ("#FEF3C7", "#92400E"), "risk": ("#FFE4E6", "#9F1239"),
+        "info": ("#E0F2FE", "#075985"), "neutral": ("#F1F5F9", "#334155"), "brand": ("#CCF2EC", "#0B6F65"),
+        "ai": ("#EDE9FE", "#5B21B6")}
+ICONS = {"Datasets": "🗂️", "Prepare": "🧹", "Diagnostics": "🩺", "Models": "🏁", "Forecast": "🔮",
+         "Ask AI": "💬", "History": "🕘", "Members": "👥"}
+SUBTITLES = {
+    "Datasets": "Upload files, see what is stored and who is working on what.",
+    "Prepare": "Join tables, confirm the columns and fill gaps. Every save is a new version.",
+    "Diagnostics": "Trend, seasonality, stability and outliers: what kind of data this is.",
+    "Models": "Every model is tested on the same past windows, so the comparison is fair.",
+    "Forecast": "The best model's forecast, with uncertainty bands and a what-if slider.",
+    "Ask AI": "Ask questions about your data and results. Answers show the tools they used.",
+    "History": "Who ran what, and when.",
+    "Members": "People, roles, invitations and backups.",
+}
+CONF_TONE = {"High": "good", "Medium": "watch", "Low": "risk"}
+
+CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+html, body, [class*="css"], .stMarkdown, button, input, textarea, select {font-family: 'Plus Jakarta Sans', sans-serif;}
+#MainMenu, footer, .stAppDeployButton {display: none !important;}
+.stApp {background: #D9F0EC;}
+h1, h2, h3, h4 {color: #14213D; letter-spacing: -0.02em;}
+/* the white rounded main panel */
+.stMain .block-container {background: #FFFFFF; border-radius: 28px; max-width: 1280px; width: calc(100% - 2.4rem); margin: 1.2rem auto 2rem auto;
+        padding: 2.2rem 2.6rem 3rem 2.6rem; box-shadow: 0 20px 50px rgba(14,147,132,.12);}
+/* sidebar: teal, white pill for the current page */
+section[data-testid="stSidebar"] {background: #0E9384;}
+section[data-testid="stSidebar"] > div {padding-top: .5rem;}
+section[data-testid="stSidebar"] * {color: #E9FBF8;}
+section[data-testid="stSidebar"] hr {border-color: rgba(255,255,255,.18);}
+section[data-testid="stSidebar"] .stButton > button {background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.25);
+        width: 100%; border-radius: 12px;}
+section[data-testid="stSidebar"] .stButton > button:hover {background: rgba(255,255,255,.2); border-color: #fff;}
+.st-key-nav div[role="radiogroup"] {gap: 2px;}
+.st-key-nav div[role="radiogroup"] label > div > div:not([data-testid]) {display: none;}
+.st-key-nav div[role="radiogroup"] label {width: 100%; padding: .62rem .9rem; border-radius: 14px; margin: 0;}
+.st-key-nav div[role="radiogroup"] label:hover {background: rgba(255,255,255,.12);}
+.st-key-nav div[role="radiogroup"] label[data-selected="true"] {background: #FFFFFF; box-shadow: 0 6px 16px rgba(0,0,0,.10);}
+.st-key-nav div[role="radiogroup"] label[data-selected="true"] p {color: #0E9384 !important; font-weight: 800;}
+.st-key-nav p {font-weight: 600; font-size: .98rem;}
+.st-key-mode div[role="radiogroup"] {background: rgba(255,255,255,.12); border-radius: 12px; padding: 3px; gap: 0;}
+.st-key-mode div[role="radiogroup"] label {flex: 1; justify-content: center; border-radius: 10px; padding: .3rem .4rem; margin: 0;}
+.st-key-mode div[role="radiogroup"] label > div > div:not([data-testid]) {display: none;}
+.st-key-mode div[role="radiogroup"] label[data-selected="true"] {background: #FFC24B;}
+.st-key-mode div[role="radiogroup"] label[data-selected="true"] p {color: #14213D !important; font-weight: 800;}
+.fs-brand {display: flex; align-items: center; gap: .55rem; font-size: 1.3rem; font-weight: 800; color: #fff; margin: .3rem 0 1rem 0;}
+.fs-brand .logo {width: 36px; height: 36px; border-radius: 11px; background: #FFC24B; display: grid; place-items: center; font-size: 1.1rem;}
+.fs-user {display: flex; align-items: center; gap: .7rem; background: rgba(255,255,255,.12); border-radius: 16px; padding: .7rem .8rem;}
+.fs-avatar {width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; flex-shrink: 0;}
+.fs-user .name {font-weight: 700; color: #fff; line-height: 1.2;}
+.fs-user .ws {font-size: .8rem; opacity: .85;}
+.fs-tip {background: #FFF8E1; border-radius: 18px; padding: 1rem; margin-top: .4rem;}
+.fs-tip, .fs-tip * {color: #14213D !important;}
+.fs-tip b {display: block; margin-bottom: .2rem;}
+.fs-tip span {font-size: .84rem; opacity: .8;}
+/* page title */
+.fs-title {display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 1.3rem;}
+.fs-title h1 {font-size: 2.1rem; font-weight: 800; margin: 0; padding: 0;}
+.fs-title p {color: #64748B; margin: .25rem 0 0 0;}
+.fs-title .chip {background: #F1F5F9; border-radius: 999px; padding: .4rem .9rem; font-weight: 600; color: #334155; font-size: .85rem; white-space: nowrap;}
+/* stat tiles */
+.fs-kpis {display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin: .2rem 0 1.2rem 0;}
+.fs-kpi {border-radius: 20px; padding: 1.05rem 1.15rem;}
+.fs-kpi .ic {width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; font-size: 1.25rem; margin-bottom: .7rem;}
+.fs-kpi .lb {font-size: .85rem; font-weight: 600; color: #475569;}
+.fs-kpi .vl {font-size: 1.65rem; font-weight: 800; color: #14213D; line-height: 1.2; margin-top: .1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.fs-kpi .nt {font-size: .8rem; font-weight: 700; margin-top: .25rem;}
+/* pills */
+.fs-pill {display: inline-block; padding: .2rem .7rem; border-radius: 999px; font-size: .76rem; font-weight: 700; white-space: nowrap;}
+/* cards and list rows */
+.fs-card {background: #fff; border: 1px solid #EDF1F5; border-radius: 22px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;
+        box-shadow: 0 4px 14px rgba(20,33,61,.04);}
+.fs-card h4 {margin: 0 0 .6rem 0; font-size: 1.08rem; font-weight: 800;}
+.fs-row {display: flex; align-items: center; gap: .9rem; padding: .72rem 0; border-top: 1px solid #F1F4F8;}
+.fs-row:first-of-type {border-top: none;}
+.fs-row .ico {width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 1.2rem; flex-shrink: 0;}
+.fs-row .main {flex: 1; min-width: 0;}
+.fs-row .t {font-weight: 700; color: #14213D; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+.fs-row .s {font-size: .82rem; color: #64748B;}
+.fs-row .r {font-size: .82rem; color: #64748B; text-align: right; white-space: nowrap;}
+.fs-rank {width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; flex-shrink: 0;}
+.fs-up {color: #12B76A; font-weight: 800;} .fs-down {color: #F04438; font-weight: 800;}
+/* hero banner */
+.fs-hero {display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-radius: 26px; padding: 1.6rem 2rem;
+        background: linear-gradient(115deg, #E6F7F4 0%, #E8F1FE 55%, #F1ECFE 100%); margin-bottom: 1.3rem; overflow: hidden;}
+.fs-hero h2 {font-size: 1.85rem; font-weight: 800; margin: 0 0 .35rem 0; line-height: 1.15;}
+.fs-hero p {color: #475569; margin: 0; max-width: 560px;}
+.fs-hero svg {flex-shrink: 0;}
+/* verdict cards */
+.fs-verdict {border-radius: 18px; padding: .95rem 1.1rem; margin-bottom: .7rem; border-left: 6px solid;}
+.fs-verdict b {color: #14213D;} .fs-verdict p {margin: .25rem 0 0 0; color: #334155; font-size: .93rem;}
+/* streamlit widgets */
+.stButton > button, .stDownloadButton > button, .stLinkButton > a, .stFormSubmitButton > button {border-radius: 12px; font-weight: 700;}
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"], .stLinkButton > a[kind="primary"] {
+        background: #0E9384; border-color: #0E9384; box-shadow: 0 6px 16px rgba(14,147,132,.25);}
+div[data-testid="stVerticalBlockBorderWrapper"] {border-radius: 22px;}
+div[data-testid="stForm"] {border-radius: 22px; border: 1px solid #EDF1F5;}
+div[data-testid="stExpander"] details {border-radius: 18px; border: 1px solid #EDF1F5;}
+div[data-testid="stDataFrame"] {border-radius: 16px; overflow: hidden; border: 1px solid #EDF1F5;}
+div[data-testid="stPlotlyChart"] {border: 1px solid #EDF1F5; border-radius: 22px; padding: .6rem .4rem .2rem .4rem;}
+div[data-testid="stMetric"] {background: #F8FAFC; border-radius: 18px; padding: .8rem 1rem;}
+.fs-step {display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #FFC24B;
+        color: #14213D; font-weight: 800; margin-right: .6rem; font-size: 1rem;}
+.fs-muted {color: #64748B; font-size: .92rem;}
+.fs-feature {border-radius: 20px; padding: 1.1rem; height: 100%;}
+.fs-feature b {display: block; margin: .5rem 0 .2rem 0; color: #14213D;}
+.fs-feature span {font-size: .88rem; color: #475569;}
+</style>
+"""
+
+# simple, original illustrations (inline SVG) for the hero banners
+ILLUSTRATION = """<svg width="230" height="140" viewBox="0 0 230 140" xmlns="http://www.w3.org/2000/svg">
+<rect x="8" y="18" width="214" height="114" rx="20" fill="#fff"/>
+<rect x="30" y="86" width="18" height="32" rx="6" fill="#BFEDE4"/><rect x="58" y="70" width="18" height="48" rx="6" fill="#C7DCFD"/>
+<rect x="86" y="78" width="18" height="40" rx="6" fill="#DCD0FC"/><rect x="114" y="56" width="18" height="62" rx="6" fill="#0E9384"/>
+<rect x="142" y="64" width="18" height="54" rx="6" fill="#BFEDE4"/><rect x="170" y="44" width="18" height="74" rx="6" fill="#FFC24B"/>
+<path d="M30 70 L70 52 L104 60 L140 36 L180 26 L204 14" stroke="#14213D" stroke-width="3" fill="none" stroke-linecap="round" stroke-dasharray="6 6"/>
+<circle cx="204" cy="14" r="9" fill="#FFC24B" stroke="#14213D" stroke-width="3"/></svg>"""
+
+
+def esc(value) -> str:
+    """Anything typed by a user (dataset, workspace, people names) is escaped before it goes into HTML."""
+    return html.escape(str(value))
+
+
+def apply_style():
+    st.markdown(CSS, unsafe_allow_html=True)
+
+
+def page_header(page: str, chip: str = ""):
+    chip_html = f'<span class="chip">{esc(chip)}</span>' if chip else ""
+    st.markdown(f'<div class="fs-title"><div><h1>{ICONS.get(page, "")} {page}</h1><p>{SUBTITLES.get(page, "")}</p></div>'
+                f'{chip_html}</div>', unsafe_allow_html=True)
+
+
+def hero(title: str, text: str):
+    st.markdown(f'<div class="fs-hero"><div><h2>{esc(title)}</h2><p>{esc(text)}</p></div>{ILLUSTRATION}</div>',
+                unsafe_allow_html=True)
+
+
+def pill(text, tone: str = "neutral") -> str:
+    bg, fg = PILL.get(tone, PILL["neutral"])
+    return f'<span class="fs-pill" style="background:{bg};color:{fg}">{esc(text)}</span>'
+
+
+def kpis(items: list):
+    """Pastel stat tiles. items: dicts with icon, label, value, tone and optional note / note_tone ('up'|'down')."""
+    cells = []
+    for it in items:
+        bg, ic, accent = TONES[it.get("tone", "mint")]
+        note = it.get("note")
+        note_html = ""
+        if note:
+            cls = {"up": "fs-up", "down": "fs-down"}.get(it.get("note_tone"), "")
+            note_html = f'<div class="nt {cls}" style="color:{accent if not cls else ""}">{esc(note)}</div>'
+        cells.append(f'<div class="fs-kpi" style="background:{bg}"><div class="ic" style="background:{ic}">{it["icon"]}</div>'
+                     f'<div class="lb">{esc(it["label"])}</div><div class="vl" title="{esc(it["value"])}">{esc(it["value"])}</div>'
+                     f'{note_html}</div>')
+    st.markdown(f'<div class="fs-kpis">{"".join(cells)}</div>', unsafe_allow_html=True)
+
+
+def row(icon: str, tone: str, title, sub="", right_html: str = "") -> str:
+    """One list line: coloured icon, title + subtitle, right-hand pills/text. Title/sub are escaped here."""
+    _, ic, _ = TONES[tone]
+    return (f'<div class="fs-row"><div class="ico" style="background:{ic}">{icon}</div><div class="main">'
+            f'<div class="t">{esc(title)}</div><div class="s">{esc(sub)}</div></div>{right_html}</div>')
+
+
+def card(title: str, rows_html: str, extra: str = ""):
+    st.markdown(f'<div class="fs-card"><h4>{esc(title)}</h4>{rows_html}{extra}</div>', unsafe_allow_html=True)
+
+
+def avatar(name: str, i: int = 0) -> str:
+    tone = list(TONES.values())[i % len(TONES)]
+    initials = "".join(p[0] for p in str(name).split()[:2]).upper() or "?"
+    return f'<div class="fs-avatar" style="background:{tone[1]};color:{tone[2]}">{esc(initials)}</div>'
+
+
+def step(n: int, title: str):
+    st.markdown(f'<h3><span class="fs-step">{n}</span>{esc(title)}</h3>', unsafe_allow_html=True)
+
+
+def styled(fig: go.Figure, height: int = 380, title: str = "") -> go.Figure:
+    """One consistent chart style: clean background, soft grid, app colours, rounded bars, legend on top."""
+    fig.update_layout(template="plotly_white", colorway=PALETTE, height=height,
+                      title={"text": f"<b>{title}</b>" if title else "", "x": 0.01, "y": 0.97, "font": {"size": 16, "color": NAVY}},
+                      margin={"l": 10, "r": 10, "t": 75 if title else 35, "b": 10},
+                      legend={"orientation": "h", "yanchor": "bottom", "y": 1.01, "x": 0},
+                      font={"family": "Plus Jakarta Sans, sans-serif", "color": "#475569"}, hovermode="x unified",
+                      plot_bgcolor="#fff", paper_bgcolor="#fff", bargap=0.35)
+    fig.update_traces(selector={"type": "bar"}, marker_cornerradius=8)
+    fig.update_xaxes(showgrid=False, linecolor="#E2E8F0")
+    fig.update_yaxes(gridcolor="#F1F4F8", zeroline=False)
+    return fig
 
 
 @dataclass
@@ -147,8 +359,7 @@ def line_chart(history: pd.DataFrame, uids: list, title: str = "") -> go.Figure:
     for uid in uids:
         h = history[history["unique_id"] == uid]
         fig.add_scatter(x=h["ds"], y=h["y"], mode="lines", name=str(uid))
-    fig.update_layout(height=380, margin={"l": 10, "r": 10, "t": 30, "b": 10}, title=title, legend={"orientation": "h"})
-    return fig
+    return styled(fig, 380, title)
 
 
 # ======================================================================================= login
@@ -169,21 +380,43 @@ def login_gate() -> auth.AuthUser:
     except auth.AuthError:
         pass
 
-    st.title("📈 ForeSightTS")
-    st.write("Forecast your business time series, compare models honestly, and decide with your team.")
-    if S.get("login_error"):
-        st.error(S.pop("login_error"))
-    try:
-        if "google_url" not in S:                     
-            S["google_url"] = auth.google_login_url()
-        st.link_button("Continue with Google", S["google_url"], type="primary")
-        with st.form("magic"):
-            email = st.text_input("…or get a sign-in link by email")
-            if st.form_submit_button("Email me a link"):
-                auth.send_magic_link(email)
-                st.success("Check your inbox and open the link in this browser.")
-    except auth.AuthError as exc:
-        st.error(str(exc))
+    left, right = st.columns([1.35, 1], gap="large")
+    with left:
+        st.markdown('<div class="fs-hero">', unsafe_allow_html=True)
+        st.title("📈 ForeSightTS")
+        st.markdown("### Forecast your business time series, compare models honestly, and decide with your team.")
+        st.markdown('<p class="fs-muted">Upload sales or demand data, let the app clean it, see how every model would '
+                    'have done on your own history, and share the results with your team.</p></div>',
+                    unsafe_allow_html=True)
+        f = st.columns(3)
+        for col, (icon, title, text, tone) in zip(f, [
+                ("🏁", "Fair model race", "Baselines, statistics and ML on the same past windows.", "mint"),
+                ("🔮", "Honest forecasts", "80/95% bands, a confidence label and what-if scenarios.", "lavender"),
+                ("👥", "Built for teams", "Shared workspaces, roles and saved AI chats.", "peach")]):
+            bg, ic, _ = TONES[tone]
+            col.markdown(f'<div class="fs-feature" style="background:{bg}"><div class="fs-kpi" style="padding:0">'
+                         f'<div class="ic" style="background:{ic};margin:0">{icon}</div></div><b>{title}</b>'
+                         f'<span>{text}</span></div>', unsafe_allow_html=True)
+        st.markdown(ILLUSTRATION, unsafe_allow_html=True)
+    with right:
+        st.write("")
+        with st.container(border=True):
+            st.markdown("#### Sign in")
+            if S.get("login_error"):
+                st.error(S.pop("login_error"))
+            try:
+                if "google_url" not in S:
+                    S["google_url"] = auth.google_login_url()
+                st.link_button("Continue with Google", S["google_url"], type="primary", width="stretch")
+                st.markdown('<p class="fs-muted" style="text-align:center;margin:.6rem 0">or</p>', unsafe_allow_html=True)
+                with st.form("magic", border=False):
+                    email = st.text_input("Email", placeholder="you@company.com")
+                    if st.form_submit_button("Email me a sign-in link", width="stretch"):
+                        auth.send_magic_link(email)
+                        st.success("Check your inbox and open the link in this browser.")
+            except auth.AuthError as exc:
+                st.error(str(exc))
+            st.caption("No password needed. Your data stays in your workspace.")
     st.stop()
 
 
@@ -195,21 +428,31 @@ def workspace_gate(user: auth.AuthUser) -> tuple:
     if chosen:
         return chosen
     st.title("Your workspaces")
-    st.caption("A workspace is a shared space for datasets, models and chats. Invite teammates with its code.")
-    for w, role in mine:
-        c1, c2 = st.columns([4, 1])
-        c1.write(f"**{w.name}** · {role}")
-        if c2.button("Open", key=f"open_{w.id}"):
-            S["ws_id"] = str(w.id)
-            st.rerun()
+    st.markdown('<p class="fs-muted">A workspace is a shared space for datasets, models and chats. '
+                'Invite teammates with its code.</p>', unsafe_allow_html=True)
+    if mine:
+        grid = st.columns(3)
+        for i, (w, role) in enumerate(mine):
+            with grid[i % 3].container(border=True):
+                st.markdown(f"#### 📁 {w.name}")
+                st.markdown(pill(role, "brand"), unsafe_allow_html=True)
+                st.write("")
+                if st.button("Open", key=f"open_{w.id}", width="stretch"):
+                    S["ws_id"] = str(w.id)
+                    st.rerun()
+    else:
+        st.info("You are not in any workspace yet. Create one, or join with a code from a teammate.")
+    st.write("")
     new, join = st.columns(2)
     with new.form("create"):
-        name = st.text_input("Create a workspace")
+        st.markdown("#### ➕ New workspace")
+        name = st.text_input("Create a workspace", placeholder="e.g. Retail demand 2026")
         if st.form_submit_button("Create"):
             S["ws_id"] = str(workspace.create(user.user_id, name).id)
             st.rerun()
     with join.form("join"):
-        code = st.text_input("Join with a code")
+        st.markdown("#### 🔑 Join a team")
+        code = st.text_input("Join with a code", placeholder="8-character code")
         if st.form_submit_button("Join"):
             S["ws_id"] = str(workspace.join(user.user_id, code).id)
             st.rerun()
@@ -218,12 +461,23 @@ def workspace_gate(user: auth.AuthUser) -> tuple:
 
 # ======================================================================================= Datasets
 def page_datasets(ctx: Ctx):
-    st.header("Datasets")
+    items = store.list_datasets(ctx.ws.id)
     used = store.workspace_usage_bytes(ctx.ws.id)
-    st.progress(min(used / storage.MAX_WORKSPACE_BYTES, 1.0),
-                text=f"Storage used: {fmt_bytes(used)} of {fmt_bytes(storage.MAX_WORKSPACE_BYTES)}")
+    first = (ctx.user.name or ctx.user.email or "there").split()[0].split("@")[0]
+    page_header("Datasets", chip=f"📁 {ctx.ws.name}")
+    n_runs = len(store.list_runs(ctx.ws.id))
+    hero(f"Welcome back, {first} 👋",
+         "Upload a sales or demand file, prepare it once, and every teammate can run models and forecasts on it."
+         if not items else f"{len(items)} file(s) in this workspace and {n_runs} model run(s) so far. "
+                           "Pick up where the team left off.")
+    kpis([{"icon": "📄", "label": "Uploaded files", "value": sum(d.kind == "raw" for d in items), "tone": "sky"},
+          {"icon": "✨", "label": "Prepared versions", "value": sum(d.kind == "prepared" for d in items), "tone": "mint"},
+          {"icon": "🏁", "label": "Model runs", "value": n_runs, "tone": "lavender"},
+          {"icon": "💾", "label": "Storage used", "value": fmt_bytes(used), "tone": "peach",
+           "note": f"{used / storage.MAX_WORKSPACE_BYTES:.0%} of {fmt_bytes(storage.MAX_WORKSPACE_BYTES)}"}])
 
     if ctx.can("editor"):
+        st.markdown("#### ⬆️ Upload")
         files = st.file_uploader("Upload CSV or Parquet files", type=["csv", "tsv", "txt", "parquet"],
                                  accept_multiple_files=True, key=f"upl_{S.get('upl_n', 0)}")
         if files and st.button("Upload", type="primary"):
@@ -249,15 +503,17 @@ def page_datasets(ctx: Ctx):
         st.info("Nothing here yet.")
         return
     who = people(ctx)
-    rows = []
-    for d in items:
+    lines = []
+    for d in reversed(items):                              # newest first
         lease = store.get_lease(d.id) if d.kind == "raw" else None
-        rows.append({"name": d.name, "kind": d.kind, "version": f"v{d.version}" if d.kind == "prepared" else "",
-                     "rows": d.n_rows, "size": fmt_bytes(d.size_bytes), "by": who.get(str(d.created_by), "?"),
-                     "when": d.created_at.strftime("%Y-%m-%d %H:%M"),
-                     "status": f"✏️ being edited by {lease['name']}" if lease else ""})
-    st.dataframe(pd.DataFrame(rows), hide_index=True)
+        status = (pill(f"✏️ being edited by {lease['name']}", "watch") if lease else
+                  pill(f"Prepared v{d.version}", "good") if d.kind == "prepared" else pill("Raw file", "info"))
+        lines.append(row("✨" if d.kind == "prepared" else "📄", "mint" if d.kind == "prepared" else "sky", d.name,
+                         f"{d.n_rows:,} rows · {fmt_bytes(d.size_bytes)} · by {who.get(str(d.created_by), '?')}",
+                         f'{status}<div class="r">{d.created_at:%d %b, %H:%M}</div>'))
+    card("Your files", "".join(lines))
 
+    st.markdown("#### 🔍 Preview")
     chosen = st.selectbox("Preview / delete", items, format_func=lambda d: f"{d.name} ({d.kind})", key="ds_pick")
     st.dataframe(load_df(chosen.storage_path).head(20), hide_index=True)
     if ctx.can("editor"):
@@ -269,9 +525,7 @@ def page_datasets(ctx: Ctx):
 
 # ======================================================================================= Prepare
 def page_prepare(ctx: Ctx):
-    st.header("Prepare data")
-    st.caption("Join tables → confirm the columns → fill missing values → save. Nothing is overwritten: "
-               "each save is a new version.")
+    page_header("Prepare")
     if not ctx.can("editor"):
         st.info("Preparing data needs the editor role.")
         return
@@ -310,7 +564,7 @@ def page_prepare(ctx: Ctx):
     names = tuple(d.name for d in chosen)
 
     # --- 1. join
-    st.subheader("1 · Join tables")
+    step(1, "Join tables")
     info = table_info(paths, names)
     tables = info["tables"]
     joins = []
@@ -339,7 +593,7 @@ def page_prepare(ctx: Ctx):
     st.dataframe(df.head(10), hide_index=True)
 
     # --- 2. schema
-    st.subheader("2 · Confirm the columns")
+    step(2, "Confirm the columns")
     guess = ingest.detect_schema(df)
     cols, tag = list(df.columns), hashlib.md5("|".join(df.columns).encode()).hexdigest()[:6]
     c = st.columns(4)
@@ -356,7 +610,7 @@ def page_prepare(ctx: Ctx):
         {"error": st.error, "warning": st.warning}.get(issue.severity, st.info)(issue.detail)
 
     # --- 3. fill missing
-    st.subheader("3 · Fill missing values")
+    step(3, "Fill missing values")
     strategy = st.selectbox("Strategy", ingest.FILL_STRATEGIES, help="'auto' picks per series: zero for mostly-zero "
                             "data, linear for short gaps, seasonal average for long gaps.")
     long, fs = ingest.fill_missing(df, schema, strategy)
@@ -382,39 +636,57 @@ def page_prepare(ctx: Ctx):
 
 # ======================================================================================= Diagnostics
 def _bars(vals: list, band, title: str) -> go.Figure:
-    fig = go.Figure(go.Bar(x=list(range(len(vals))), y=[v or 0 for v in vals]))
+    fig = go.Figure(go.Bar(x=list(range(len(vals))), y=[v or 0 for v in vals], marker_color=PALETTE[0]))
     if band:
-        fig.add_hline(y=band, line_dash="dash")
-        fig.add_hline(y=-band, line_dash="dash")
-    fig.update_layout(height=250, margin={"l": 10, "r": 10, "t": 30, "b": 10}, title=title)
-    return fig
+        fig.add_hline(y=band, line_dash="dash", line_color="#94A3B8")
+        fig.add_hline(y=-band, line_dash="dash", line_color="#94A3B8")
+    return styled(fig, 260, title).update_layout(hovermode="closest")
 
 
 def page_diagnostics(ctx: Ctx):
-    st.header("Data diagnostics")
+    page_header("Diagnostics")
     ds = pick_dataset(ctx)
     if ds is None:
         return
     diag = diagnose(ds.storage_path, int(ds.schema_json["season_length"]))
     summ = diag["summary"]
-    c = st.columns(5)
-    c[0].metric("Series", summ["n_series_total"])
-    c[1].metric("Strong seasonality", summ["n_strong_seasonality"])
-    c[2].metric("Non-stationary", summ["n_non_stationary"])
-    c[3].metric("With outliers", summ["n_with_outliers"])
-    c[4].metric("Mostly zeros", summ["n_intermittent"])
+    kpis([{"icon": "📊", "label": "Series", "value": summ["n_series_total"], "tone": "sky"},
+          {"icon": "🔁", "label": "Strong seasonality", "value": summ["n_strong_seasonality"], "tone": "lavender"},
+          {"icon": "📉", "label": "Non-stationary", "value": summ["n_non_stationary"], "tone": "mint"},
+          {"icon": "⚠️", "label": "With outliers", "value": summ["n_with_outliers"], "tone": "peach"},
+          {"icon": "0️⃣", "label": "Mostly zeros", "value": summ["n_intermittent"], "tone": "rose"}])
     if summ["n_series_diagnosed"] < summ["n_series_total"]:
         st.caption(f"Diagnosed the {summ['n_series_diagnosed']} largest series.")
 
     if not ctx.technical:
+        hist = load_df(ds.storage_path)
+        top = hist.groupby("unique_id")["y"].sum().abs().nlargest(3).index.tolist()
+        weekly = (hist[hist["unique_id"].isin(top)].set_index("ds").groupby("unique_id")["y"]
+                  .resample("W").sum().reset_index())             # weekly totals read more easily than daily noise
+        st.plotly_chart(line_chart(weekly, top, "Your three largest series (weekly totals)"))
+        n = max(summ["n_series_diagnosed"], 1)
+        def share(k):
+            return summ[k] / n
+        facts = [("🔁", "lavender", "Repeating pattern", f"{summ['n_strong_seasonality']} of {n} series have clear seasonality",
+                  "good" if share("n_strong_seasonality") >= .5 else "info", "Helps forecasting"),
+                 ("📈", "mint", "Stable level", f"{n - summ['n_non_stationary']} of {n} series keep a steady level",
+                  "good" if share("n_non_stationary") < .3 else "watch", "Stable" if share("n_non_stationary") < .3 else "Drifting"),
+                 ("⚠️", "peach", "Unusual spikes", f"{summ['n_with_outliers']} of {n} series contain spikes or drops",
+                  "watch" if share("n_with_outliers") > .3 else "good", "Check events" if share("n_with_outliers") > .3 else "Few"),
+                 ("0️⃣", "rose", "Mostly zeros", f"{summ['n_intermittent']} of {n} series are mostly zeros",
+                  "risk" if share("n_intermittent") > .3 else "good", "Hard to forecast" if share("n_intermittent") > .3 else "Fine")]
+        card("In short", "".join(row(i, t, title, sub, pill(lbl, tone)) for i, t, title, sub, tone, lbl in facts))
         client = ai_client_or_notice()
         if client and st.button("Explain in plain language"):
             S[f"verdicts_{ds.id}"] = llm.narrate_diagnostics(summ, client)
         res = S.get(f"verdicts_{ds.id}")
         if res:
-            for card in res["cards"]:
-                box = {"good": st.success, "watch": st.warning, "risk": st.error}[card["verdict"]]
-                box(f"**{card['headline']}**  \n{card['explanation']}  \n*Next step: {card['action']}*")
+            colours = {"good": ("#ECFDF3", "#12B76A"), "watch": ("#FFFAEB", "#F79009"), "risk": ("#FEF3F2", "#F04438")}
+            for c in res["cards"]:
+                bg, line = colours[c["verdict"]]
+                st.markdown(f'<div class="fs-verdict" style="background:{bg};border-color:{line}">'
+                            f'<b>{esc(c["headline"])}</b> {pill(c["verdict"], c["verdict"])}<p>{esc(c["explanation"])}</p>'
+                            f'<p><i>Next step: {esc(c.get("action", ""))}</i></p></div>', unsafe_allow_html=True)
             show_disclaimer()
         return
 
@@ -437,9 +709,19 @@ def render_run(ctx: Ctx, run_id):
     saved = store.get_run(run_id)
     run, lb = saved["run"], saved["leaderboard"]
     cfg = run.config
-    st.success(f"Best model: **{run.best_model}** (MASE {run.best_mase:.3f}) · confidence: **{cfg.get('confidence', '?')}**")
-    for reason in cfg.get("reasons", []):
-        st.write("• " + reason)
+    conf = cfg.get("confidence", "?")
+    snaive = lb.loc[lb["model"] == "SeasonalNaive", "mase"]
+    lift = (1 - run.best_mase / snaive.iloc[0]) * 100 if len(snaive) and snaive.iloc[0] else None
+    kpis([{"icon": "🏆", "label": "Best model", "value": run.best_model, "tone": "sun"},
+          {"icon": "🎯", "label": "Error (MASE)", "value": f"{run.best_mase:.3f}", "tone": "mint",
+           "note": f"{'↗' if lift and lift > 0 else '↘'} {lift:+.0f}% vs seasonal naive" if lift is not None else None,
+           "note_tone": "up" if lift and lift > 0 else "down"},
+          {"icon": {"High": "🟢", "Medium": "🟡", "Low": "🔴"}.get(conf, "⚪"), "label": "Confidence", "value": conf,
+           "tone": {"High": "mint", "Medium": "peach", "Low": "rose"}.get(conf, "sky")},
+          {"icon": "🧪", "label": "Models compared", "value": len(lb), "tone": "lavender"}])
+    with st.expander("Why this confidence?", expanded=True):
+        for reason in cfg.get("reasons", []):
+            st.write("• " + reason)
     if cfg.get("failures"):
         st.warning("Some models could not run: " + "; ".join(f"{k} ({v})" for k, v in cfg["failures"].items()))
     if cfg.get("dropped_series"):
@@ -448,15 +730,35 @@ def render_run(ctx: Ctx, run_id):
     simple = ["rank", "model", "tier", "MASE", "DirAcc", "lift_vs_snaive", "beats_baseline"]
     full = simple + ["MAE", "RMSE", "MAPE", "fit_seconds", "peak_ram_mb", "size_kb", "n_params"]
     table = lb.rename(columns={"mase": "MASE", "dir_acc": "DirAcc", "mae": "MAE", "rmse": "RMSE", "mape": "MAPE"})
-    st.dataframe(table[[c for c in (full if ctx.technical else simple) if c in table.columns]], hide_index=True)
+    best = table["MASE"].min()
+    lines = []
+    for i, rec in enumerate(table.sort_values("MASE").itertuples(index=False)):
+        rank_bg = ["#FFE7A3", "#E2E8F0", "#FFDDB0"][i] if i < 3 else "#F1F5F9"
+        lift_v = getattr(rec, "lift_vs_snaive", None)
+        lift_html = (f'<span class="{"fs-up" if lift_v > 0 else "fs-down"}">{"↗" if lift_v > 0 else "↘"} {lift_v:+.0f}%</span>'
+                     if lift_v is not None and pd.notna(lift_v) else "")
+        tags = (pill("chosen", "good") if rec.model == run.best_model else "") + \
+               (pill("beats baselines", "brand") if bool(getattr(rec, "beats_baseline", False)) else "")
+        bar = int(100 * best / rec.MASE) if rec.MASE else 0
+        lines.append(
+            f'<div class="fs-row"><div class="fs-rank" style="background:{rank_bg}">{i + 1}</div><div class="main">'
+            f'<div class="t">{esc(rec.model)} {pill(rec.tier, "ai" if rec.tier == "ml" else "info" if rec.tier == "classical" else "neutral")} {tags}</div>'
+            f'<div style="background:#F1F5F9;border-radius:6px;height:7px;margin-top:6px;max-width:420px">'
+            f'<div style="width:{bar}%;height:7px;border-radius:6px;background:{TEAL if i == 0 else "#99D8CF"}"></div></div></div>'
+            f'<div class="r"><b style="color:{NAVY};font-size:1rem">{rec.MASE:.3f}</b><br>MASE {lift_html}</div></div>')
+    card("Leaderboard", "".join(lines))
+    if ctx.technical:
+        st.dataframe(table[[c for c in full if c in table.columns]], hide_index=True)
     st.caption(MASE_HELP + " DirAcc = how often the model gets the direction (up/down) right.")
 
     fig = go.Figure()
     for tier, g in table.groupby("tier"):
         fig.add_scatter(x=g["fit_seconds"], y=g["MASE"], mode="markers+text", text=g["model"], name=tier,
                         textposition="top center")
-    fig.update_layout(height=360, xaxis_title="Fit time (seconds)", yaxis_title="Error (MASE, lower is better)",
-                      xaxis_type="log", title="Accuracy vs cost")
+    styled(fig, 380, "Accuracy vs cost (bottom-left is best)").update_layout(
+        xaxis_title="Fit time (seconds, log scale)", yaxis_title="Error (MASE, lower is better)", xaxis_type="log",
+        hovermode="closest")
+    fig.update_traces(marker={"size": 13, "line": {"width": 1, "color": "#fff"}})
     st.plotly_chart(fig)
 
     client = get_llm()
@@ -469,7 +771,7 @@ def render_run(ctx: Ctx, run_id):
 
 
 def page_models(ctx: Ctx):
-    st.header("Models")
+    page_header("Models")
     ds = pick_dataset(ctx)
     if ds is None:
         return
@@ -477,12 +779,14 @@ def page_models(ctx: Ctx):
     horizon = c[0].number_input("Forecast horizon (steps)", 1, 365, 14)
     windows = c[1].slider("Backtest windows", 1, 6, 3,
                           help="More windows = a more trustworthy score, but slower. Each window re-trains every model.")
-    st.write("**Models** (simple baselines always run, so every model is compared with them)")
     chosen = []
+    box = st.container(border=True)
+    box.markdown('<p class="fs-muted">Simple baselines always run, so every model is compared with them. '
+                 'Hover the ⓘ for what each model does.</p>', unsafe_allow_html=True)
     for tier, title in (("baseline", "Baselines"), ("classical", "Classical statistics"), ("ml", "Machine learning"),
                         ("deep", "Deep learning")):
-        st.caption(title)
-        cols = st.columns(5)
+        box.markdown(f"**{title}**")
+        cols = box.columns(5)
         for i, (name, (t, available, desc)) in enumerate([x for x in models.CATALOG.items() if x[1][0] == tier]):
             default = name in models.DEFAULT_MODELS
             if cols[i % 5].checkbox(name + ("" if available else " (coming soon)"),
@@ -499,13 +803,19 @@ def page_models(ctx: Ctx):
             progress=lambda done, total, name: bar.progress(done / total, text=f"{name} ({done}/{total})"))
         bar.empty()
         S["last_run"] = str(out["run_id"])
-    if S.get("last_run"):
-        render_run(ctx, S["last_run"])
+    shown = S.get("last_run")
+    if not shown:                                          # nothing run in this session: show the latest saved run
+        earlier = store.list_runs(ctx.ws.id, ds.id)
+        shown = str(earlier[0].id) if earlier else None
+    if shown:
+        st.divider()
+        st.subheader("Results")
+        render_run(ctx, shown)
 
 
 # ======================================================================================= Forecast
 def page_forecast(ctx: Ctx):
-    st.header("Forecast")
+    page_header("Forecast")
     runs = store.list_runs(ctx.ws.id)
     if not runs:
         st.info("Run a backtest first (Models page).")
@@ -514,16 +824,28 @@ def page_forecast(ctx: Ctx):
     run = st.selectbox("Run", runs, format_func=lambda r: f"{r.created_at:%Y-%m-%d %H:%M} · {names.get(r.dataset_id, '?')} · "
                        f"{r.best_model} · {r.horizon} steps")
     saved = store.get_run(run.id)
+    if not saved:
+        st.warning("Could not load run results.")
+        return
     fc, ds = saved["forecast"], store.get_dataset(run.dataset_id)
+    if ds is None:
+        st.warning("The dataset for this run is no longer available.")
+        return
     hist = load_df(ds.storage_path)
-    cfg = run.config
-    badge = {"High": "🟢", "Medium": "🟡", "Low": "🔴"}.get(cfg.get("confidence"), "⚪")
-    st.write(f"{badge} **Confidence: {cfg.get('confidence', '?')}** · model: **{run.best_model}**")
+    cfg = run.config or {}
+    conf = cfg.get("confidence", "?")
+    st.markdown(f'{pill("Confidence: " + conf, CONF_TONE.get(conf, "neutral"))} {pill("Model: " + run.best_model, "brand")}',
+                unsafe_allow_html=True)
+    st.write("")
+    kpis([{"icon": "📊", "label": "Series", "value": fc["unique_id"].nunique(), "tone": "sky"},
+          {"icon": "⏱️", "label": "Horizon", "value": f"{run.horizon} steps", "tone": "lavender"},
+          {"icon": "🔮", "label": "Forecast total", "value": f"{fc['yhat'].sum():,.0f}", "tone": "mint"},
+          {"icon": "📅", "label": "Forecast until", "value": f"{fc['ds'].max():%d %b %Y}", "tone": "peach"}])
     with st.expander("Why this confidence?"):
         for reason in cfg.get("reasons", []):
             st.write("• " + reason)
 
-    fc = fc.drop(columns=["model"])
+    fc = fc.drop(columns=["model"], errors="ignore")
     st.subheader("What-if scenario")
     c = st.columns(3)
     pct = c[0].slider("Change the forecast by (%)", -50, 50, 0)
@@ -539,32 +861,72 @@ def page_forecast(ctx: Ctx):
     top = hist.groupby("unique_id")["y"].sum().abs().nlargest(20).index.tolist()
     shown = st.multiselect("Series to show", sorted(fc["unique_id"].unique()), default=top[:2])
     fig = go.Figure()
-    for uid in shown:
+    for i, uid in enumerate(shown):
+        colour = PALETTE[i % len(PALETTE)]
         h = hist[hist["unique_id"] == uid].tail(3 * run.horizon)
         f, s = fc[fc["unique_id"] == uid], scen[scen["unique_id"] == uid]
-        fig.add_scatter(x=h["ds"], y=h["y"], mode="lines", name=f"{uid} actual", legendgroup=str(uid))
+        fig.add_scatter(x=h["ds"], y=h["y"], mode="lines", name=f"{uid} actual", legendgroup=str(uid),
+                        line={"color": colour, "width": 2})
         fig.add_scatter(x=list(s["ds"]) + list(s["ds"])[::-1], y=list(s["hi95"]) + list(s["lo95"])[::-1], fill="toself",
-                        line={"width": 0}, opacity=0.2, hoverinfo="skip", showlegend=False, legendgroup=str(uid))
-        fig.add_scatter(x=s["ds"], y=s["yhat"], mode="lines", line={"dash": "dash"}, name=f"{uid} forecast",
+                        line={"width": 0}, fillcolor=colour, opacity=0.15, hoverinfo="skip", showlegend=False,
                         legendgroup=str(uid))
+        fig.add_scatter(x=s["ds"], y=s["yhat"], mode="lines", line={"dash": "dash", "color": colour, "width": 2.5},
+                        name=f"{uid} forecast", legendgroup=str(uid))
         if pct:
             fig.add_scatter(x=f["ds"], y=f["yhat"], mode="lines", line={"dash": "dot", "color": "gray"},
                             name=f"{uid} original", legendgroup=str(uid))
-    fig.update_layout(height=450, legend={"orientation": "h"}, margin={"l": 10, "r": 10, "t": 10, "b": 10})
+    if len(fc):
+        fig.add_vline(x=fc["ds"].min(), line_dash="dot", line_color="#94A3B8")
+    styled(fig, 460)
     st.plotly_chart(fig)
     st.caption("Shaded band = 95% prediction interval: about 95 out of 100 real values should fall inside it.")
 
-    fill_text = ingest.FillSummary(**ds.fill_summary).text() if ds.fill_summary else ""
-    html = report.html_report({
-        "title": f"Forecast: {ds.name}", "dataset_name": ds.name, "history": hist, "forecast": scen,
-        "leaderboard": saved["leaderboard"].rename(columns={"mase": "MASE", "mae": "MAE", "rmse": "RMSE", "mape": "MAPE",
-                                                            "dir_acc": "DirAcc"}),
-        "best_model": run.best_model, "horizon": run.horizon, "confidence": cfg.get("confidence"),
-        "reasons": cfg.get("reasons"), "scenario": summary if pct else None, "fill_text": fill_text,
-        "join_sql": ds.join_sql})
+    fill_text = ""
+    if ds and ds.fill_summary:
+        try:
+            fs = ds.fill_summary
+            if isinstance(fs, str):
+                fs = json.loads(fs)
+            if isinstance(fs, dict) and "strategy" in fs:
+                fill_text = ingest.FillSummary(
+                    strategy=fs.get("strategy", "auto"),
+                    n_filled=int(fs.get("n_filled", 0)),
+                    by_method=fs.get("by_method", {}),
+                    rows_added=int(fs.get("rows_added", 0)),
+                    n_series=int(fs.get("n_series", 0)),
+                    misaligned_dropped=int(fs.get("misaligned_dropped", 0)),
+                    regular=bool(fs.get("regular", True)),
+                ).text()
+            elif isinstance(fs, str):
+                fill_text = fs
+        except Exception:
+            fill_text = ""
+
+    html = ""
+    try:
+        html = report.html_report({
+            "title": f"Forecast: {ds.name}",
+            "dataset_name": ds.name,
+            "history": hist,
+            "forecast": scen,
+            "leaderboard": saved["leaderboard"].rename(
+                columns={"mase": "MASE", "mae": "MAE", "rmse": "RMSE", "mape": "MAPE", "dir_acc": "DirAcc"}
+            ),
+            "best_model": run.best_model,
+            "horizon": run.horizon,
+            "confidence": cfg.get("confidence"),
+            "reasons": cfg.get("reasons"),
+            "scenario": summary if pct else None,
+            "fill_text": fill_text,
+            "join_sql": getattr(ds, "join_sql", None),
+        })
+    except Exception as exc:
+        logging.warning("Report generation failed: %s", exc)
+
     c1, c2 = st.columns(2)
     c1.download_button("Download forecast (CSV)", report.forecast_csv(scen), "forecast.csv", "text/csv")
-    c2.download_button("Download report (HTML)", html, "forecast_report.html", "text/html")
+    if html:
+        c2.download_button("Download report (HTML)", html, "forecast_report.html", "text/html")
 
 
 # ======================================================================================= Ask AI
@@ -582,7 +944,7 @@ def _analysis_context(ds) -> llm.AnalysisContext:
 
 
 def page_ask(ctx: Ctx):
-    st.header("Ask AI")
+    page_header("Ask AI")
     client = ai_client_or_notice()
     ds = pick_dataset(ctx, key="ask_ds")
     if ds is None or client is None:
@@ -629,26 +991,33 @@ def page_ask(ctx: Ctx):
 
 # ======================================================================================= History
 def page_history(ctx: Ctx):
-    st.header("History")
+    page_header("History")
     who, names = people(ctx), {d.id: f"{d.name} v{d.version}" for d in store.list_datasets(ctx.ws.id)}
-    st.subheader("Model runs")
     runs = store.list_runs(ctx.ws.id)
-    st.dataframe(pd.DataFrame([{"when": r.created_at.strftime("%Y-%m-%d %H:%M"), "by": who.get(str(r.run_by), "?"),
-                                "dataset": names.get(r.dataset_id, "(deleted)"), "horizon": r.horizon,
-                                "windows": r.n_windows, "best model": r.best_model, "MASE": r.best_mase} for r in runs]),
-                 hide_index=True)
-    st.subheader("Activity")
-    st.dataframe(pd.DataFrame([{**e, "at": e["at"].strftime("%Y-%m-%d %H:%M")} for e in
-                               workspace.history(ctx.ws.id, ctx.user.user_id)]), hide_index=True)
+    left, right = st.columns([1.15, 1], gap="large")
+    with left:
+        lines = [row("🏁", "lavender", f"{r.best_model} on {names.get(r.dataset_id, '(deleted)')}",
+                     f"by {who.get(str(r.run_by), '?')} · {r.horizon} steps · {r.n_windows} windows",
+                     f'{pill((r.config or {}).get("confidence", "?"), CONF_TONE.get((r.config or {}).get("confidence"), "neutral"))}'
+                     f'<div class="r">MASE {r.best_mase:.3f}<br>{r.created_at:%d %b, %H:%M}</div>') for r in runs]
+        card("Model runs", "".join(lines) or '<p class="fs-muted">No runs yet.</p>')
+    with right:
+        events = workspace.history(ctx.ws.id, ctx.user.user_id)
+        lines = [row("🏁" if "backtest" in e["what"] else "✨" if "prepared" in e["what"] else "📄",
+                     "lavender" if "backtest" in e["what"] else "mint" if "prepared" in e["what"] else "sky",
+                     e["who"], e["what"], f'<div class="r">{e["at"]:%d %b, %H:%M}</div>') for e in events]
+        card("Activity", "".join(lines) or '<p class="fs-muted">Nothing yet.</p>')
 
 
 # ======================================================================================= Members
 def page_members(ctx: Ctx):
-    st.header("Members")
+    page_header("Members")
     is_owner = ctx.can("owner")
-    for m in workspace.members(ctx.ws.id, ctx.user.user_id):
-        c = st.columns([3, 2, 1])
-        c[0].write(f"**{m['display_name']}**  \n{m['email'] or ''}")
+    for i, m in enumerate(workspace.members(ctx.ws.id, ctx.user.user_id)):
+        c = st.columns([3, 2, 1], vertical_alignment="center")
+        c[0].markdown(f'<div class="fs-row" style="border:none;padding:.3rem 0">{avatar(m["display_name"], i)}'
+                      f'<div class="main"><div class="t">{esc(m["display_name"])}</div><div class="s">{esc(m["email"] or "")}'
+                      f'</div></div></div>', unsafe_allow_html=True)
         if is_owner:
             role = c[1].selectbox("Role", list(workspace.ROLES), index=list(workspace.ROLES).index(m["role"]),
                                   key=f"role_{m['user_id']}", label_visibility="collapsed")
@@ -659,7 +1028,7 @@ def page_members(ctx: Ctx):
                 workspace.remove_member(ctx.ws.id, ctx.user.user_id, m["user_id"])
                 st.rerun()
         else:
-            c[1].write(m["role"])
+            c[1].markdown(pill(m["role"], "brand"), unsafe_allow_html=True)
     if not is_owner:
         if st.button("Leave this workspace"):
             workspace.remove_member(ctx.ws.id, ctx.user.user_id, ctx.user.user_id)
@@ -699,16 +1068,24 @@ PAGES = {"Datasets": page_datasets, "Prepare": page_prepare, "Diagnostics": page
 
 
 def main():
+    apply_style()
     user = login_gate()
     startup()
     ws, role = workspace_gate(user)
     with st.sidebar:
-        st.title("📈 ForeSightTS")
-        st.caption(f"{user.name or user.email}")
-        st.write(f"**{ws.name}** · {role}")
-        page = st.radio("Go to", list(PAGES), label_visibility="collapsed")
-        mode = st.radio("View", ["Business", "Technical"], horizontal=True,
+        st.markdown('<div class="fs-brand"><div class="logo">📈</div>ForeSightTS</div>', unsafe_allow_html=True)
+        name = user.name or user.email or "You"
+        st.markdown(f'<div class="fs-user">{avatar(name, 3)}<div><div class="name">{esc(name)}</div>'
+                    f'<div class="ws">{esc(ws.name)} · {esc(role)}</div></div></div>', unsafe_allow_html=True)
+        st.write("")
+        page = st.radio("Go to", list(PAGES), label_visibility="collapsed", format_func=lambda p: f"{ICONS[p]}  {p}",
+                        key="nav")
+        st.divider()
+        mode = st.radio("View", ["Business", "Technical"], horizontal=True, key="mode",
                         help="Business: plain-language results. Technical: plots, SQL and cost numbers.")
+        st.markdown('<div class="fs-tip"><b>💡 Tip</b><span>Business view explains results in plain words. '
+                    'Switch to Technical for ACF plots, SQL and cost numbers.</span></div>', unsafe_allow_html=True)
+        st.write("")
         if st.button("Switch workspace"):
             S.pop("ws_id", None)
             st.rerun()
