@@ -1,0 +1,400 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ForeSightTS architecture</title>
+<style>body{font-family:system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#1f2933;line-height:1.5}
+table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3rem .6rem}pre.mermaid{background:#fff;text-align:center}code{background:#f3f3f3;padding:0 .2rem}</style></head><body>
+<h1>ForeSightTS — Architecture</h1>
+<h2>1. System architecture</h2>
+<pre class="mermaid">flowchart LR
+    U[Browser user] --&gt;|HTTPS :$PORT| NG
+    C[External client / curl] --&gt;|HTTPS :$PORT /api/*| NG
+
+    subgraph HF[&quot;Render (Docker container)&quot;]
+        NG[nginx reverse proxy]
+        NG --&gt;|/ websocket| ST[Streamlit UI :8501&lt;br/&gt;app/streamlit_app.py]
+        NG --&gt;|/api/*| FA[FastAPI :8000&lt;br/&gt;app/api.py]
+
+        subgraph CORE[&quot;core/ (pure Python, no UI)&quot;]
+            AUTH[auth]
+            WS[workspace]
+            ING[ingest]
+            FEAT[features]
+            DIAG[diagnostics]
+            MOD[models]
+            MET[metrics]
+            BT[backtest]
+            FC[forecast]
+            PIPE[pipeline]
+            LLM[llm]
+            CHAT[chat]
+            REP[report]
+            STO[storage]
+            DB[store]
+        end
+
+        ST --&gt; CORE
+        FA --&gt; CORE
+        PIPE -.runs.-&gt; BT
+        PIPE -.runs.-&gt; FC
+        DUCK[(DuckDB&lt;br/&gt;in-memory, per request)]
+        CACHE[(/tmp Parquet cache&lt;br/&gt;keyed by SHA-256)]
+        ING --&gt; DUCK
+        FEAT --&gt; DUCK
+        LLM --&gt;|run_sql SELECT-only| DUCK
+        STO --&gt; CACHE
+    end
+
+    subgraph SB[&quot;Supabase (free tier)&quot;]
+        SAUTH[Auth&lt;br/&gt;Google + magic link]
+        PG[(Postgres + RLS&lt;br/&gt;workspaces, runs, metrics,&lt;br/&gt;forecasts, chats, leases)]
+        BUCKET[(Storage bucket&lt;br/&gt;datasets/*.parquet)]
+    end
+
+    AUTH --&gt; SAUTH
+    WS --&gt; PG
+    DB --&gt; PG
+    CHAT --&gt; PG
+    STO --&gt; BUCKET
+
+    subgraph LLMP[&quot;LLM providers&quot;]
+        GROQ[Groq&lt;br/&gt;gpt-oss-120b]
+        GEM[Gemini 2.5 Flash&lt;br/&gt;fallback]
+    end
+    LLM --&gt; GROQ
+    LLM -.429 / 5xx.-&gt; GEM
+</pre>
+<p><strong>Rules</strong>
+- <code>core/</code> never imports Streamlit or FastAPI. UI and API are thin shells.
+- Heavy data (rows) → Parquet in Storage → loaded into DuckDB per request. Light data (metadata, metrics, forecasts, chats) → Postgres.
+- Nothing important lives on the HF disk; it is cache only.</p>
+<hr />
+<h2>2. Data pipeline (one forecast run)</h2>
+<pre class="mermaid">flowchart TD
+    A[Upload 1..N files] --&gt; B[storage.upload_file&lt;br/&gt;zstd Parquet + SHA-256]
+    B --&gt; C[ingest.load_files&lt;br/&gt;DuckDB tables]
+    C --&gt; D{More than one table?}
+    D -- yes --&gt; E[ingest.suggest_join_keys]
+    E --&gt; F{User filled dropdowns?}
+    F -- yes --&gt; G[ingest.join_tables user joins]
+    F -- no --&gt; H{Confident suggestion?}
+    H -- yes --&gt; G2[ingest.join_tables suggested joins]
+    H -- no --&gt; ASK[Ask user]
+    D -- no --&gt; I
+    G --&gt; I[ingest.detect_schema]
+    G2 --&gt; I
+    I --&gt; J[User confirms schema]
+    J --&gt; K[ingest.validate]
+    K --&gt; L[ingest.fill_missing&lt;br/&gt;user strategy or auto]
+    L --&gt; M[store.save_dataset&lt;br/&gt;new version]
+    M --&gt; N[diagnostics.run]
+    N --&gt; O[llm.narrate_diagnostics&lt;br/&gt;verdicts + disclaimer]
+    M --&gt; P[features.build&lt;br/&gt;DuckDB window SQL]
+    P --&gt; Q[backtest.run&lt;br/&gt;rolling-origin CV]
+    M --&gt; Q
+    Q --&gt; R[metrics.leaderboard&lt;br/&gt;+ resource stats]
+    R --&gt; S[forecast.fit_predict&lt;br/&gt;best model, 80/95 intervals]
+    S --&gt; T[forecast.apply_scenario&lt;br/&gt;optional what-if]
+    S --&gt; V[forecast.confidence_label]
+    S --&gt; W[store.save_run]
+    W --&gt; X[report.html_report / forecast_csv]
+    classDef job fill:#eef,stroke:#88a
+    class Q,R,S,V,W,N job
+</pre>
+<hr />
+<h2>3. Request sequence (editor runs a backtest)</h2>
+<pre class="mermaid">sequenceDiagram
+    actor E as Editor
+    participant UI as Streamlit / API
+    participant PL as pipeline
+    participant WS as workspace
+    participant SG as storage
+    participant BT as backtest
+    participant FC as forecast
+    participant ST as store
+    participant PG as Postgres
+
+    E-&gt;&gt;UI: Click &quot;Run backtest&quot;
+    UI-&gt;&gt;PL: run_forecast_job(ws, user, dataset, horizon, windows, models)
+    PL-&gt;&gt;WS: require_role(user, ws, &quot;editor&quot;)
+    WS-&gt;&gt;PG: SELECT role FROM members
+    PG--&gt;&gt;WS: editor
+    PL-&gt;&gt;ST: get_dataset (must be prepared)
+    PL-&gt;&gt;SG: read(path) (cache hit or download)
+    SG--&gt;&gt;PL: long DataFrame
+    PL-&gt;&gt;BT: run(df, freq, season, h, windows, models)
+    BT--&gt;&gt;PL: BacktestResult (leaderboard + costs)
+    PL-&gt;&gt;FC: confidence_label, fit_predict(best model)
+    PL-&gt;&gt;ST: save_run(leaderboard, forecast)
+    ST-&gt;&gt;PG: INSERT runs, metrics, forecasts
+    PL--&gt;&gt;UI: run id, best model, confidence
+    UI--&gt;&gt;E: Leaderboard + forecast
+</pre>
+<hr />
+<h2>4. Class diagram</h2>
+<pre class="mermaid">classDiagram
+    direction LR
+
+    %% ---------- ingest ----------
+    class Schema {
+        +str date_col
+        +str target_col
+        +str freq
+        +list series_cols
+        +int season_length
+        +str agg
+    }
+    class JoinSpec {
+        +str left_table
+        +str left_col
+        +str right_table
+        +str right_col
+        +str how
+    }
+    class JoinSuggestion {
+        +JoinSpec spec
+        +float score
+        +float overlap
+    }
+    class Issue {
+        +str kind
+        +str severity
+        +str detail
+        +int count
+    }
+    class FillSummary {
+        +str strategy
+        +int n_filled
+        +dict by_method
+        +int rows_added
+    }
+    class NeedsUserInput {
+        &lt;&lt;exception&gt;&gt;
+    }
+    JoinSuggestion --&gt; JoinSpec
+
+    %% ---------- models ----------
+    class BaseForecaster {
+        &lt;&lt;abstract&gt;&gt;
+        +str name
+        +str tier
+        +fit(df) BaseForecaster
+        +predict(h, levels) DataFrame
+    }
+    class StatsForecastModel {
+        -model
+        +fit(df)
+        +predict(h, levels)
+    }
+    class MLForecaster {
+        -estimator
+        -FeatureConfig cfg
+        -residual_q
+        +fit(df)
+        +predict(h, levels)
+    }
+    class DeepForecaster {
+        +available = False
+    }
+    class ResourceStats {
+        +float fit_seconds
+        +float predict_seconds
+        +float peak_ram_mb
+        +float size_kb
+        +int n_params
+    }
+    class FeatureConfig {
+        +list lags
+        +list windows
+        +str country
+    }
+    BaseForecaster &lt;|-- StatsForecastModel
+    BaseForecaster &lt;|-- MLForecaster
+    BaseForecaster &lt;|-- DeepForecaster
+    BaseForecaster --&gt; ResourceStats : profiled into
+    MLForecaster --&gt; FeatureConfig
+
+    %% ---------- evaluation / forecast ----------
+    class BacktestResult {
+        +DataFrame cv
+        +DataFrame leaderboard
+        +int h
+        +int n_windows
+        +list cutoffs
+        +int season_length
+        +dict failures
+        +list dropped_series
+    }
+    BacktestResult --&gt; BaseForecaster : evaluates
+
+    %% ---------- llm ----------
+    class Provider {
+        +str name
+        +client
+        +str model
+    }
+    class LLMClient {
+        +list providers
+        +chat(messages, tools, json_mode, cache) message
+    }
+    class AnalysisContext {
+        +DataFrame data
+        +DataFrame leaderboard
+        +DataFrame forecast
+        +dict diagnostics
+        +str best_model
+        +str confidence
+    }
+    LLMClient o-- Provider : Groq, then Gemini
+    LLMClient ..&gt; AnalysisContext : answers from (4 read-only tools)
+    class Verdicts {
+        +str seasonality
+        +str stationarity
+        +str outliers
+        +str data_quality
+        +str recommendation
+        +str disclaimer
+    }
+    LLMClient --&gt; Verdicts : produces
+
+    %% ---------- auth ----------
+    class AuthUser {
+        +str user_id
+        +str email
+        +str name
+        +str access_token
+        +str refresh_token
+        +int expires_at
+        +is_expired() bool
+    }
+    class AuthError {
+        &lt;&lt;exception&gt;&gt;
+    }
+
+    %% ---------- persistence (ORM) ----------
+    class Profile {
+        +uuid user_id
+        +str display_name
+    }
+    class Workspace {
+        +uuid id
+        +str name
+        +str code
+        +str default_role
+    }
+    class Member {
+        +uuid workspace_id
+        +uuid user_id
+        +str role
+    }
+    class Dataset {
+        +uuid id
+        +uuid workspace_id
+        +uuid parent_id
+        +int version
+        +str kind  raw or prepared
+        +str content_hash
+        +str storage_path
+        +str params_hash
+        +json schema_json
+        +json fill_summary
+        +str join_sql
+    }
+    class Run {
+        +uuid id
+        +uuid dataset_id
+        +uuid run_by
+        +int horizon
+        +int n_windows
+        +json config
+        +str best_model
+        +float best_mase
+    }
+    class MetricRow {
+        +uuid run_id
+        +str model
+        +float mase
+        +float mae
+        +float rmse
+        +float mape
+        +float dir_acc
+        +float fit_seconds
+        +float peak_ram_mb
+    }
+    class ForecastRow {
+        +uuid run_id
+        +str unique_id
+        +date ds
+        +float yhat
+        +float lo80
+        +float hi80
+        +float lo95
+        +float hi95
+    }
+    class EditLease {
+        +uuid dataset_id
+        +uuid user_id
+        +datetime expires_at
+    }
+    class ChatThread {
+        +uuid id
+        +uuid workspace_id
+        +uuid owner
+        +bool shared
+        +str title
+    }
+    class ChatMessage {
+        +uuid thread_id
+        +str role
+        +str content
+        +json tools_used
+    }
+
+    Workspace &quot;1&quot; --&gt; &quot;*&quot; Member
+    Profile &quot;1&quot; --&gt; &quot;*&quot; Member
+    Workspace &quot;1&quot; --&gt; &quot;*&quot; Dataset
+    Dataset &quot;1&quot; --&gt; &quot;*&quot; Dataset : versions
+    Dataset &quot;1&quot; --&gt; &quot;0..1&quot; EditLease
+    Dataset &quot;1&quot; --&gt; &quot;*&quot; Run
+    Run &quot;1&quot; --&gt; &quot;*&quot; MetricRow
+    Run &quot;1&quot; --&gt; &quot;*&quot; ForecastRow
+    Workspace &quot;1&quot; --&gt; &quot;*&quot; ChatThread
+    ChatThread &quot;1&quot; --&gt; &quot;*&quot; ChatMessage
+</pre>
+<hr />
+<h2>5. Roles</h2>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th style="text-align: center;">viewer</th>
+<th style="text-align: center;">editor</th>
+<th style="text-align: center;">owner</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>View datasets, results, history, shared chats</td>
+<td style="text-align: center;">✓</td>
+<td style="text-align: center;">✓</td>
+<td style="text-align: center;">✓</td>
+</tr>
+<tr>
+<td>Ask the AI, download reports</td>
+<td style="text-align: center;">✓</td>
+<td style="text-align: center;">✓</td>
+<td style="text-align: center;">✓</td>
+</tr>
+<tr>
+<td>Upload / clean / delete datasets, run models</td>
+<td style="text-align: center;"></td>
+<td style="text-align: center;">✓</td>
+<td style="text-align: center;">✓</td>
+</tr>
+<tr>
+<td>Manage members &amp; roles, export workspace</td>
+<td style="text-align: center;"></td>
+<td style="text-align: center;"></td>
+<td style="text-align: center;">✓</td>
+</tr>
+</tbody>
+</table>
+<p>Enforced in Python by <code>workspace.require_role()</code>, called first by every action. The server's database login bypasses Postgres row-level security, so RLS is the second layer that protects Supabase's public REST API (members can read their workspace; nobody can write through it).</p>
+<script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs"; mermaid.initialize({startOnLoad:true});</script></body></html>

@@ -76,7 +76,7 @@ foresightts/
 ├── Dockerfile                   python:3.12-slim + nginx; runs deploy/start.sh
 ├── requirements.txt             Pinned dependencies
 ├── .env.example                 Supabase, Groq, Gemini keys + model IDs
-└── README.md                    What it is, setup of Supabase / Google / Hugging Face, limits, design decisions
+└── README.md                    What it is, setup of Supabase / Google / Render, limits, design decisions
 ```
 
 ## Dependency direction (who may import whom)

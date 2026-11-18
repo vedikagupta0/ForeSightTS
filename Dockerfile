@@ -1,4 +1,4 @@
-# Hugging Face Space (SDK: Docker). One container: nginx + Streamlit + FastAPI.
+# ForeSightTS (Docker)
 FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends nginx libgomp1 \
@@ -15,5 +15,5 @@ RUN mkdir -p /tmp/fsts_cache && chown -R app:app /tmp/fsts_cache
 USER app
 
 ENV PYTHONPATH=/app PYTHONUNBUFFERED=1
-EXPOSE 7860
+EXPOSE 10000
 CMD ["sh", "deploy/start.sh"]

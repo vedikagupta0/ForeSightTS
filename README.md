@@ -23,27 +23,40 @@ Deep-learning models (MLP, N-BEATS, LSTM) are shown as *coming soon*.
 ## Architecture in one picture
 
 ```
-Browser ──► nginx :7860 ─┬─► Streamlit :8501   (UI, app/streamlit_app.py)
-                         └─► FastAPI   :8000   (REST, app/api.py)
-                               both call  core/  (all the logic, no UI code)
-                                  │
-        DuckDB (in-memory SQL) ◄──┤──► Supabase: Postgres (metadata, runs, chats) · Storage (Parquet) · Auth (Google / email link)
-                                  └──► Groq gpt-oss-120b  →  Gemini 2.5 Flash (fallback)
+Browser ──► nginx :10000 ($PORT) ─┬─► Streamlit :8501   (UI, app/streamlit_app.py)
+                                  └─► FastAPI   :8000   (REST, app/api.py)
+                                        both call  core/  (all the logic, no UI code)
+                                           │
+         DuckDB (in-memory SQL) ◄──────────┼──► Supabase: Postgres (metadata, runs, chats) · Storage (Parquet) · Auth (Google / email link)
+                                           └──► Groq gpt-oss-120b  →  Gemini 2.5 Flash (fallback)
 ```
 
 More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (diagrams), [`docs/FILE_STRUCTURE.md`](docs/FILE_STRUCTURE.md).
 
 ## Run it locally
 
-You need Python 3.12 and a Supabase project (free). Set that up first (next section), then:
+You need Python 3.11+ and a Supabase project (free). Set that up first (next section), then:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+# 1. Create and activate a virtual environment
+python -m venv .venv
+# On Windows: .venv\Scripts\activate
+# On Linux/macOS: source .venv/bin/activate
+
+# 2. Install dependencies
 pip install -r requirements.txt
-cp .env.example .env        
-set -a; source .env; set +a 
-streamlit run app/streamlit_app.py          
-uvicorn app.api:app --port 8000           
+
+# 3. Configure environment
+cp .env.example .env
+# Edit .env with your Supabase credentials
+
+# 4. Start the app (automatically loads .env via python-dotenv)
+streamlit run app/streamlit_app.py
+```
+
+To run the standalone REST API concurrently:
+```bash
+uvicorn app.api:app --port 8000
 ```
 
 ## Set up the free services (about 30 minutes, once)
@@ -52,8 +65,7 @@ uvicorn app.api:app --port 8000
 1. [supabase.com](https://supabase.com) → **New project** (free plan). Save the database password.
 2. **SQL Editor** → paste all of [`supabase/schema.sql`](supabase/schema.sql) → **Run**. (Safe to re-run.)
 3. **Project Settings → API**: copy the *Project URL* (`SUPABASE_URL`), the *anon / publishable* key (`SUPABASE_ANON_KEY`) and the *service_role* key (`SUPABASE_SERVICE_KEY`; secret, server only).
-4. **Connect → Session pooler**: copy the connection string, put your password in it (`DATABASE_URL`). Use the *pooler*
-   string: the direct one needs IPv6, which many hosts lack.
+4. **Connect → Session pooler**: copy the connection string, put your password in it (`DATABASE_URL`). Use the *pooler* string: the direct one needs IPv6, which many hosts lack.
 5. The private Storage bucket `datasets` is created automatically on first start.
 
 ### 2. Google sign-in
@@ -67,16 +79,16 @@ Email sign-in links work too, but Supabase's built-in mail sender only reaches y
 ### 3. AI keys (free)
 [console.groq.com](https://console.groq.com) → `GROQ_API_KEY`. [aistudio.google.com](https://aistudio.google.com) → `GEMINI_API_KEY` (used when Groq is rate-limited). One of them is enough; the app works without either, just without the AI explanations.
 
-## Deploy on Hugging Face Spaces (free)
+## Deploy on Render (free)
 
-1. [huggingface.co/new-space](https://huggingface.co/new-space) → **SDK: Docker** → create.
-2. Push this repository to the Space (it reads the header at the top of this README).
-3. Space **Settings → Variables and secrets**: add every line of [`.env.example`](.env.example) as a *secret*. Set `APP_URL` to the direct address `https://<user>-<space>.hf.space` (no trailing slash), and add that same address + `/**` to Supabase's Redirect URLs.
-4. **Open the app at the direct `.hf.space` address, not inside the huggingface.co page.** Google refuses to sign in inside the page's frame.
+1. [render.com](https://render.com) → **New +** → **Web Service** → connect this repository.
+2. Choose **Docker** as the runtime.
+3. In **Environment Variables**, add the variables from [`.env.example`](.env.example).
+4. Set `APP_URL` to your Render service address (e.g., `https://<app-name>.onrender.com` without trailing slash), and add that address + `/**` to Supabase's Redirect URLs.
+5. Render automatically supplies the `$PORT` environment variable (default: 10000).
 
 ### Back up
-The free database has no automatic backups. Owners: **Members → Prepare export → Download** gives a zip of every dataset,
-run, forecast and chat. Do it now and then.
+The free database has no automatic backups. Owners: **Members → Prepare export → Download** gives a zip of every dataset, run, forecast and chat. Do it now and then.
 
 ## Free-tier limits to know
 
@@ -85,7 +97,7 @@ run, forecast and chat. Do it now and then.
 | Stored file size | 50 MB (Supabase Free, per file) | Uploads up to 200 MB are accepted and compressed; if the Parquet is still over 50 MB you get a clear message |
 | Storage per workspace | 500 MB (of Supabase's 1 GB total) | Meter on the Datasets page |
 | Database | 500 MB | Only metadata, metrics and forecasts of the best model are stored |
-| Server | 2 CPU cores | At most 2 forecast jobs at once (the API answers 429 when busy) |
+| Server | Render Free (0.1 CPU, 512 MB RAM) | At most 2 forecast jobs at once (the API answers 429 when busy) |
 | Sign-in e-mail | Team-only without custom SMTP | Use Google, or add SMTP |
 
 ## Design decisions worth knowing
@@ -97,4 +109,3 @@ run, forecast and chat. Do it now and then.
 - **The AI cannot change anything.** Its SQL tool runs on a locked, in-memory copy: DuckDB's parser must report exactly one `SELECT`; no file or network access; 50-row cap; 4 tool calls maximum.
 - **Permissions are checked in Python** (`workspace.require_role`) because the server's database login bypasses Supabase's row-level security; RLS still protects the public REST API.
 - **Login secret stays on the server** (PKCE with a server-held verifier), because Streamlit reloads the page after the Google redirect and would lose a browser-held secret.
-

@@ -1,6 +1,6 @@
 """core/backtest.py — which model is best on THIS data? Rolling-origin cross-validation.
 
-The idea (and why it beats one train/test split)
+The idea 
 ------------------------------------------------
 Pretend it is an earlier day (a "cutoff"): train on everything up to it, forecast the next `h` steps,
 compare with what really happened. Slide the cutoff forward `n_windows` times and average. Every model
@@ -24,20 +24,20 @@ import pandas as pd
 from . import metrics, models
 
 MIN_TRAIN = 12             # fewest observations a series may have before the first cutoff
-TIE_TOLERANCE = 0.01       # MASE within 1% of the best counts as a tie (then the cheaper model wins)
+TIE_TOLERANCE = 0.01       # MASE within 1% of the best counts as a tie 
 RESOURCE_COLUMNS = ["fit_seconds", "predict_seconds", "peak_ram_mb", "size_kb", "n_params"]
 
 
 @dataclass
 class BacktestResult:
-    cv: pd.DataFrame                  # [unique_id, ds, cutoff, y, yhat, model] — every test point of every model
-    leaderboard: pd.DataFrame         # one row per model: accuracy + tier + resource cost, ranked by MASE
+    cv: pd.DataFrame                
+    leaderboard: pd.DataFrame         
     h: int
-    n_windows: int                    # may be lower than requested if the history is short
+    n_windows: int                    
     cutoffs: list
-    season_length: int                # the season length actually used (1 if the data is too short for seasons)
-    failures: dict = field(default_factory=dict)         # model -> error message, for models that could not run
-    dropped_series: list = field(default_factory=list)   # series too short to be tested
+    season_length: int              
+    failures: dict = field(default_factory=dict)         
+    dropped_series: list = field(default_factory=list)    
 
 
 def _plan_windows(dates: pd.DatetimeIndex, h: int, n_windows: int, step: int, min_train: int) -> list:
@@ -76,11 +76,11 @@ def rolling_cv(df: pd.DataFrame, freq: str, season_length: int, names: Sequence[
             if model.name in errors:
                 continue
             try:
-                if is_last:                                   # time and measure the largest fit
+                if is_last:                                   
                     fc, stats[model.name] = models.profile_model(model, train, h)
                 else:
                     fc = model.fit(train).predict(h)
-            except Exception as exc:                          # noqa: BLE001 - any model failure is reported, not fatal
+            except Exception as exc:                          
                 errors[model.name] = f"{type(exc).__name__}: {exc}"
                 continue
             joined = fc[["unique_id", "ds", "yhat"]].merge(test, on=["unique_id", "ds"], how="inner")
@@ -117,7 +117,7 @@ def run(df: pd.DataFrame, freq: str, season_length: int, h: int, n_windows: int 
         raise ValueError("Every series is too short for this horizon / number of windows.")
     m = models.safe_season_length(season_length, int(n_before_first.loc[keep].min()))
 
-    models.warm_up()                                          # so the first model is not charged for numba JIT
+    models.warm_up()                                         
     cv, stats, errors = rolling_cv(df, freq, m, names if names is not None else models.DEFAULT_MODELS, h,
                                    cutoffs, progress)
     lb = metrics.leaderboard(cv, df, m)

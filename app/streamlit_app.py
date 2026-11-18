@@ -23,6 +23,12 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st

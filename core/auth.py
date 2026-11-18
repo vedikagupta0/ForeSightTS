@@ -1,6 +1,6 @@
 """core/auth.py — who is the user? (Supabase Auth: Google login + email magic link)
 
-How login works (PKCE, with the secret kept on OUR server)
+How login works  
 ----------------------------------------------------------
 1. We make a random secret (`code_verifier`) and send only its SHA-256 hash (`code_challenge`) to Supabase. The secret is stored here, under a random `flow` id, for up to 1 hour.
 2. The user signs in with Google (or clicks the emailed link). Supabase sends the browser back to APP_URL/?flow=<id>&code=<one-time code>.

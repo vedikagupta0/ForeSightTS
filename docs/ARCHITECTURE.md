@@ -4,10 +4,10 @@
 
 ```mermaid
 flowchart LR
-    U[Browser user] -->|HTTPS :7860| NG
-    C[External client / curl] -->|HTTPS :7860 /api/*| NG
+    U[Browser user] -->|HTTPS :$PORT| NG
+    C[External client / curl] -->|HTTPS :$PORT /api/*| NG
 
-    subgraph HF["Hugging Face Space (Docker container)"]
+    subgraph HF["Render (Docker container)"]
         NG[nginx reverse proxy]
         NG -->|/ websocket| ST[Streamlit UI :8501<br/>app/streamlit_app.py]
         NG -->|/api/*| FA[FastAPI :8000<br/>app/api.py]

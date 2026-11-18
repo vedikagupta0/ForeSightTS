@@ -65,10 +65,10 @@ CREATE TABLE IF NOT EXISTS datasets (
     workspace_id UUID NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
     name         TEXT NOT NULL,
     kind         TEXT NOT NULL CHECK (kind IN ('raw', 'prepared')),
-    parent_id    UUID REFERENCES datasets (id) ON DELETE CASCADE,     -- Main source of a prepared dataset
+    parent_id    UUID REFERENCES datasets (id) ON DELETE CASCADE,      
     version      INT NOT NULL DEFAULT 1,
-    source_ids   JSONB NOT NULL DEFAULT '[]'::jsonb,                  -- All raw dataset IDs that contributed
-    params_hash  TEXT,                                                -- SHA hash of join + schema + fill settings
+    source_ids   JSONB NOT NULL DEFAULT '[]'::jsonb,                   
+    params_hash  TEXT,                                              
     params       JSONB,
     schema_json  JSONB,
     fill_summary JSONB,
@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS chat_threads (
     workspace_id UUID NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
     owner_id     UUID NOT NULL REFERENCES profiles (user_id) ON DELETE CASCADE,
     title        TEXT NOT NULL,
-    shared       BOOLEAN NOT NULL DEFAULT FALSE, -- FALSE = private to owner; TRUE = shared with workspace
+    shared       BOOLEAN NOT NULL DEFAULT FALSE,  
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -280,6 +280,3 @@ CREATE POLICY chat_threads_read ON chat_threads
 CREATE POLICY chat_messages_read ON chat_messages
     FOR SELECT
     USING (EXISTS (SELECT 1 FROM chat_threads t WHERE t.id = thread_id));
-
--- NOTE: No INSERT / UPDATE / DELETE policies are declared.
--- Direct client mutations are blocked; all writes must go through the trusted backend server.
