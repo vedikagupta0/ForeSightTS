@@ -1,7 +1,7 @@
 # ForeSightTS — forecasting & decision workbench for business time series
 
 Upload your sales (or any time-series) files, let the app join and clean them, see **how every model performs on your own data**, and forecast with honest uncertainty. Teams work in shared workspaces with roles, and an AI assistant explains the numbers in plain language.
-
+![](assets/image.png)
 > **The AI only explains numbers the code already computed. Decisions and their outcomes are yours.**
 > Every AI output carries that disclaimer.
 
