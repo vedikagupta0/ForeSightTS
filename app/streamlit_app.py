@@ -38,7 +38,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # so `core` im
 from core import (auth, backtest, chat, diagnostics, forecast, ingest, llm, models, pipeline, report, storage, store,
                   workspace)
 
-st.set_page_config(page_title="ForeSightTS", page_icon="📈", layout="wide")
+st.set_page_config(page_title="ForeSightTS", page_icon="📈", layout="wide",
+                   initial_sidebar_state="expanded")
 S = st.session_state
 EXPECTED_ERRORS = (PermissionError, LookupError, ValueError, storage.StorageError, llm.LLMError, auth.AuthError,
                    ingest.NeedsUserInput)
@@ -96,8 +97,20 @@ p, li {color: #3D4946;}
 .stMain .block-container {background: #F9FDFC; border-radius: 28px; max-width: 1320px; width: calc(100% - 2.4rem);
         margin: 1rem auto 2rem auto; padding: 1.4rem 2.4rem 3rem 2.4rem;
         box-shadow: 0 12px 36px -6px rgba(14,147,132,.10), 0 4px 16px -2px rgba(20,33,61,.05);}
-/* ---------- sidebar */
-section[data-testid="stSidebar"] {background: #0E7A6E; width: 268px !important;}
+/* ---------- sidebar — always visible once logged in */
+section[data-testid="stSidebar"] {
+    background: #0E7A6E;
+    width: 268px !important;
+    min-width: 268px !important;
+    max-width: 268px !important;
+    transform: none !important;
+}
+section[data-testid="stSidebar"][aria-expanded="false"] {
+    transform: none !important;
+    margin-left: 0 !important;
+}
+/* hide the collapse arrow inside the sidebar panel */
+[data-testid="collapsedControl"] {display: none !important;}
 section[data-testid="stSidebar"] * {color: #E4FBF7;}
 section[data-testid="stSidebar"] .stButton > button {background: transparent; border: none; justify-content: flex-start;
         padding-left: .4rem; font-weight: 600;}
