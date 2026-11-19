@@ -631,9 +631,10 @@ def _fill_series(v: np.ndarray, strategy: str, m: int) -> tuple:
         labels[mask] = "seasonal_mean"
     elif strategy == "ffill":
         s = pd.Series(v)
-        f = s.ffill()
+        filled = s.ffill().bfill()          # bfill handles leading NaNs ffill can't reach
+        out = filled.to_numpy()
         labels[mask] = "ffill"
-        labels[mask & f.isna().to_numpy()] = "bfill"         
+        labels[mask & s.ffill().isna().to_numpy()] = "bfill"  # relabel leading positions
     elif strategy == "bfill":
         s = pd.Series(v)
         f = s.bfill()

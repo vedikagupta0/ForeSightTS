@@ -219,15 +219,16 @@ def make_estimator(name: str):
     if name == "RandomForest":
         from sklearn.ensemble import RandomForestRegressor
         return RandomForestRegressor(n_estimators=100, min_samples_leaf=5, max_features=0.5,
-                                     n_jobs=-1, random_state=0)
+                                     n_jobs=1, random_state=0)
     if name == "XGBoost":
         from xgboost import XGBRegressor
         return XGBRegressor(n_estimators=300, learning_rate=0.05, max_depth=6, subsample=0.8,
-                            colsample_bytree=0.8, n_jobs=-1, random_state=0, verbosity=0)
+                            colsample_bytree=0.8, n_jobs=1, random_state=0, verbosity=0)
     if name == "LightGBM":
         from lightgbm import LGBMRegressor
         return LGBMRegressor(n_estimators=300, learning_rate=0.05, num_leaves=31, subsample=0.8,
-                             subsample_freq=1, colsample_bytree=0.8, random_state=0, verbose=-1, n_jobs=-1)
+                             subsample_freq=1, colsample_bytree=0.8, random_state=0, verbose=-1,
+                             n_jobs=1)
     raise ValueError(f"Unknown ML model {name!r}")
 
 
